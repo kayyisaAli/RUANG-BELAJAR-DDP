@@ -80,6 +80,7 @@ export interface CasSsoConfig {
   env: UiSsoEnvironment;
   casBaseUrl: string;
   serviceUrl: string;
+  supportedServiceUrls: [string, string];
   appBaseUrl: string;
 }
 
@@ -233,17 +234,19 @@ export function getCasConfiguration(
   }
 
   const canonicalServiceUrl = `${parsedAppUrl.origin}/auth/ui/callback`;
-  const rawServiceInput = (envVars.UI_SSO_SERVICE_URL || '').trim();
+  const rawServiceInput = (envVars.UI_SSO_SERVICE_URL || '')
+    .split(',')
+    .map((part) => part.trim())
+    .find(
+      (part) =>
+        part.length > 0 &&
+        !part.includes('SSO_UI_URL') &&
+        !part.includes('sso.ui.ac.id')
+    );
 
   // Guard against common misconfiguration where CAS server URL or assignment snippet
   // (e.g. `SSO_UI_URL = "https://sso.ui.ac.id/cas2/"`) was pasted into UI_SSO_SERVICE_URL.
-  let rawServiceUrl = rawServiceInput || canonicalServiceUrl;
-  if (
-    rawServiceInput.includes('SSO_UI_URL') ||
-    rawServiceInput.includes('sso.ui.ac.id')
-  ) {
-    rawServiceUrl = canonicalServiceUrl;
-  }
+  const rawServiceUrl = rawServiceInput || canonicalServiceUrl;
 
   let parsedServiceUrl: URL;
   try {
@@ -266,10 +269,19 @@ export function getCasConfiguration(
     );
   }
 
+  const baseOriginForVariants = envVars.APP_BASE_URL?.trim()
+    ? parsedAppUrl.origin
+    : parsedServiceUrl.origin;
+  const supportedServiceUrls: [string, string] = [
+    `${baseOriginForVariants}/auth/ui/callback`,
+    `${baseOriginForVariants}/auth/ui/login`,
+  ];
+
   return {
     env,
     casBaseUrl,
     serviceUrl: parsedServiceUrl.toString(),
+    supportedServiceUrls,
     appBaseUrl: parsedAppUrl.toString().replace(/\/+$/, ''),
   };
 }
@@ -303,7 +315,8 @@ export class CasTransactionManager {
    */
   public createTransaction(
     config: CasSsoConfig,
-    nowMs: number = Date.now()
+    nowMs: number = Date.now(),
+    options?: { serviceVersion?: 'callback' | 'login' }
   ): {
     txId: string;
     browserNonce: string;
@@ -316,10 +329,16 @@ export class CasTransactionManager {
     const browserNonce = crypto.randomBytes(32).toString('hex');
     const browserBindingHash = sha256Hex(browserNonce);
 
-    // Keep exactServiceUrl 100% byte-for-byte identical to config.serviceUrl (UI_SSO_SERVICE_URL)
-    // across CAS login initiation, callback reception, and /serviceValidate.
+    // Keep exactServiceUrl 100% byte-for-byte identical across CAS login initiation,
+    // callback reception (/auth/ui/callback or /auth/ui/login), and /serviceValidate.
     // Transaction ID (txId) and browserNonce are bound via HttpOnly cookie rb_cas_tx & rb_cas_nonce.
-    const exactServiceUrl = new URL(config.serviceUrl).toString();
+    const selectedServiceUrl =
+      options?.serviceVersion === 'login'
+        ? config.supportedServiceUrls[1]
+        : options?.serviceVersion === 'callback'
+          ? config.supportedServiceUrls[0]
+          : config.serviceUrl;
+    const exactServiceUrl = new URL(selectedServiceUrl).toString();
 
     const transaction: CasAuthTransaction = {
       txId,

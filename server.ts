@@ -1328,6 +1328,7 @@ async function startServer() {
         env: config.env,
         casBaseUrl: config.casBaseUrl,
         serviceUrl: config.serviceUrl,
+        supportedServiceUrls: config.supportedServiceUrls,
         appBaseUrl: config.appBaseUrl,
         customTokenReady: Boolean(
           process.env.FIREBASE_SERVICE_ACCOUNT_EMAIL &&
@@ -1345,29 +1346,8 @@ async function startServer() {
     }
   });
 
-  // 11A-2. UI CAS SSO Initiation: GET /auth/ui/login
-  app.get('/auth/ui/login', (req, res) => {
-    try {
-      const config = resolveRuntimeCasConfig();
-      const tx = casTxManager.createTransaction(config);
-      res.setHeader('Set-Cookie', [
-        `rb_cas_tx=${encodeURIComponent(tx.txId)}; ${buildCookieAttrs(req, 300)}`,
-        `rb_cas_nonce=${encodeURIComponent(tx.browserNonce)}; ${buildCookieAttrs(req, 300)}`,
-      ]);
-      if (req.query.format === 'json') {
-        res.json({ ok: true, casRedirectUrl: tx.casRedirectUrl });
-        return;
-      }
-      res.redirect(302, tx.casRedirectUrl);
-    } catch (err: unknown) {
-      const errCode = err instanceof CasSsoError ? err.code : 'INVALID_CONFIG';
-      console.warn(`[auth/ui/login] status=fail category=${errCode} ts=${new Date().toISOString()}`);
-      res.redirect(302, `/login?sso_error=${encodeURIComponent(errCode)}`);
-    }
-  });
-
-  // 11A-3. UI CAS SSO Callback: GET /auth/ui/callback?ticket=ST-...
-  app.get('/auth/ui/callback', async (req, res) => {
+  // Shared CAS callback validation handler for both /auth/ui/callback and /auth/ui/login?ticket=...
+  async function handleUiCasCallback(req: express.Request, res: express.Response) {
     const cookies = parseCookieHeader(req.headers.cookie);
     const ticket = typeof req.query.ticket === 'string' ? req.query.ticket : '';
     const txId = cookies.rb_cas_tx;
@@ -1416,7 +1396,45 @@ async function startServer() {
       ]);
       res.redirect(302, `/login?sso_error=${encodeURIComponent(errCode)}`);
     }
+  }
+
+  // 11A-2. UI CAS SSO Initiation & Login-Path Callback: GET /auth/ui/login
+  // Supports both starting login (no ?ticket) and receiving CAS callback (?ticket=ST-...)
+  app.get('/auth/ui/login', async (req, res) => {
+    if (Object.prototype.hasOwnProperty.call(req.query, 'ticket')) {
+      await handleUiCasCallback(req, res);
+      return;
+    }
+
+    try {
+      const config = resolveRuntimeCasConfig();
+      const rawVersion = typeof req.query.service_version === 'string' ? req.query.service_version : '';
+      const serviceVersion =
+        rawVersion === 'login' ? 'login' : rawVersion === 'callback' ? 'callback' : undefined;
+      const tx = casTxManager.createTransaction(config, Date.now(), { serviceVersion });
+      res.setHeader('Set-Cookie', [
+        `rb_cas_tx=${encodeURIComponent(tx.txId)}; ${buildCookieAttrs(req, 300)}`,
+        `rb_cas_nonce=${encodeURIComponent(tx.browserNonce)}; ${buildCookieAttrs(req, 300)}`,
+      ]);
+      if (req.query.format === 'json') {
+        res.json({
+          ok: true,
+          casRedirectUrl: tx.casRedirectUrl,
+          serviceUrl: tx.exactServiceUrl,
+          supportedServiceUrls: config.supportedServiceUrls,
+        });
+        return;
+      }
+      res.redirect(302, tx.casRedirectUrl);
+    } catch (err: unknown) {
+      const errCode = err instanceof CasSsoError ? err.code : 'INVALID_CONFIG';
+      console.warn(`[auth/ui/login] status=fail category=${errCode} ts=${new Date().toISOString()}`);
+      res.redirect(302, `/login?sso_error=${encodeURIComponent(errCode)}`);
+    }
   });
+
+  // 11A-3. UI CAS SSO Callback: GET /auth/ui/callback?ticket=ST-...
+  app.get('/auth/ui/callback', handleUiCasCallback);
 
   // 11A-4. UI CAS SSO One-Time Handoff Exchange: POST /auth/ui/exchange
   app.post('/auth/ui/exchange', (req, res) => {

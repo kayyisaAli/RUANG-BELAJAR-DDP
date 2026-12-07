@@ -828,4 +828,58 @@ test('formatSsoErrorMessage localizes CAS errors safely and SessionAndHandoffMan
   );
 });
 
+test('getCasConfiguration and CasTransactionManager support both /auth/ui/callback and /auth/ui/login service URLs', () => {
+  const netlifyCallbackCfg = getCasConfiguration({
+    UI_SSO_ENV: 'production',
+    APP_BASE_URL: 'https://ruangbareng-ui.netlify.app',
+    UI_SSO_SERVICE_URL: 'https://ruangbareng-ui.netlify.app/auth/ui/callback',
+  });
+  assert.equal(
+    netlifyCallbackCfg.serviceUrl,
+    'https://ruangbareng-ui.netlify.app/auth/ui/callback'
+  );
+  assert.deepEqual(netlifyCallbackCfg.supportedServiceUrls, [
+    'https://ruangbareng-ui.netlify.app/auth/ui/callback',
+    'https://ruangbareng-ui.netlify.app/auth/ui/login',
+  ]);
+
+  const netlifyLoginCfg = getCasConfiguration({
+    UI_SSO_ENV: 'production',
+    APP_BASE_URL: 'https://ruangbareng-ui.netlify.app',
+    UI_SSO_SERVICE_URL: 'https://ruangbareng-ui.netlify.app/auth/ui/login',
+  });
+  assert.equal(
+    netlifyLoginCfg.serviceUrl,
+    'https://ruangbareng-ui.netlify.app/auth/ui/login'
+  );
+  assert.deepEqual(netlifyLoginCfg.supportedServiceUrls, [
+    'https://ruangbareng-ui.netlify.app/auth/ui/callback',
+    'https://ruangbareng-ui.netlify.app/auth/ui/login',
+  ]);
+
+  const txManager = new CasTransactionManager();
+  const txLogin = txManager.createTransaction(netlifyCallbackCfg, 1000, {
+    serviceVersion: 'login',
+  });
+  assert.equal(
+    txLogin.exactServiceUrl,
+    'https://ruangbareng-ui.netlify.app/auth/ui/login'
+  );
+  assert.equal(
+    txLogin.casRedirectUrl,
+    'https://sso.ui.ac.id/cas/login?service=https%3A%2F%2Fruangbareng-ui.netlify.app%2Fauth%2Fui%2Flogin'
+  );
+
+  const consumedLogin = txManager.verifyAndConsumeCallback({
+    ticket: 'ST-dual-route-test',
+    txId: txLogin.txId,
+    browserNonceCookie: txLogin.browserNonce,
+    nowMs: 2000,
+  });
+  assert.equal(
+    consumedLogin.exactServiceUrl,
+    'https://ruangbareng-ui.netlify.app/auth/ui/login'
+  );
+});
+
 
