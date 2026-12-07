@@ -64,21 +64,6 @@ export function MakaraWatermark() {
   );
 }
 
-/**
- * Official Universitas Indonesia Makara emblem for SSO UI login button.
- */
-export function UiMakaraLogo({ className = 'w-6 h-6 object-contain shrink-0' }: { className?: string }) {
-  return (
-    <img
-      src="/assets/aistudio/Universitas_Indonesia__UI__Logo_-_Colored_-_1830x2048_-_zonalogo.com_1d60d919.png"
-      alt="Logo Universitas Indonesia"
-      className={className}
-    />
-  );
-}
-
-export const UiMakaraLogoSvg = UiMakaraLogo;
-
 export function StationeryHeroSvg({ className = 'w-52 h-44' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 220 180" fill="none" aria-hidden="true">

@@ -16,7 +16,6 @@ import {
   detectSpacedReviewCandidates,
   evaluateCurriculumCreateSessionAccess,
   filterFasilkomCourses,
-  formatSsoErrorMessage,
   generateGoogleCalendarUrl,
   getTodayWibDateString,
   resolveSpotCoordinates,
@@ -30,7 +29,6 @@ import {
 import {
   auth,
   createGoogleCalendarEventDirect,
-  exchangeUiSsoHandoffCode,
   fetchActiveServerSession,
   getCachedGoogleAccessToken,
   requestGoogleCalendarToken,
@@ -260,52 +258,6 @@ export default function App() {
   const [chatInput, setChatInput] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
 
-  // Handle UI SSO CAS callback handoff (?sso_handoff=...) or sanitized errors (?sso_error=...)
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const handoffCode = params.get('sso_handoff');
-    const ssoError = params.get('sso_error');
-
-    if (ssoError) {
-      window.history.replaceState({}, '', '/login');
-      setLoginError(formatSsoErrorMessage(ssoError));
-      return;
-    }
-
-    if (handoffCode) {
-      window.history.replaceState({}, '', '/login');
-      setLoginError(null);
-      setIsLoggingIn(true);
-      exchangeUiSsoHandoffCode(handoffCode)
-        .then((verifiedSession) => {
-          setIsAuthenticated(true);
-          setUser((prev) => ({
-            ...prev,
-            uid: verifiedSession.uid,
-            email: verifiedSession.email || prev.email,
-            nama: verifiedSession.nama,
-            prodi: verifiedSession.prodi,
-            angkatan: verifiedSession.angkatan,
-          }));
-          showToast(
-            `Selamat datang di RuangBareng melalui SSO Universitas Indonesia (${verifiedSession.casUsername || verifiedSession.nama})!`
-          );
-          setIsFirstTimeOnboarding(true);
-          setIsOnboardingModalOpen(true);
-        })
-        .catch((err: unknown) => {
-          setLoginError(
-            err instanceof Error
-              ? err.message
-              : 'Autentikasi SSO Universitas Indonesia gagal diverifikasi.'
-          );
-        })
-        .finally(() => {
-          setIsLoggingIn(false);
-        });
-    }
-  }, []);
-
   // Redirect unauthenticated direct access to protected workspace routes back to /login
   useEffect(() => {
     if (!isAuthenticated && route !== '/login' && route !== '/kurikulum') {
@@ -317,7 +269,7 @@ export default function App() {
     }
   }, [isAuthenticated, route]);
 
-  // Restore active verified Google / UI SSO session from server cookie if present
+  // Restore active verified Google session from server cookie if present
   useEffect(() => {
     fetchActiveServerSession().then((activeSess) => {
       if (activeSess) {
@@ -1387,7 +1339,7 @@ export default function App() {
                 Anda harus login terlebih dahulu
               </h2>
               <p className="font-body text-body-md text-light-on-surface-variant leading-relaxed">
-                {authBlockNotification} Silakan masuk menggunakan akun Google (@ui.ac.id) atau SSO Universitas Indonesia sebelum membuat sesi belajar.
+                {authBlockNotification} Silakan masuk menggunakan akun Google (@ui.ac.id) sebelum membuat sesi belajar.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-light-outline-variant">
@@ -1427,7 +1379,6 @@ export default function App() {
             isLoggingIn={isLoggingIn}
             loginError={loginError}
             onGoogleLogin={handleGoogleOAuthPopupLogin}
-            onSsoStart={() => setLoginError(null)}
             onOpenCurriculum={() => navigate('/kurikulum')}
           />
         )}

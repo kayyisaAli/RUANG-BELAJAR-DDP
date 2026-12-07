@@ -17,14 +17,13 @@ import {
   getCapacityStatus,
   type StudySessionRecord,
 } from '../utils/studyLogic';
-import { MakaraBadge, RuangBarengBrand, UiMakaraLogo } from './BrandMark';
+import { MakaraBadge, RuangBarengBrand } from './BrandMark';
 
 interface LoginPageProps {
   sessions?: StudySessionRecord[];
   isLoggingIn: boolean;
   loginError: string | null;
   onGoogleLogin: () => void;
-  onSsoStart?: () => void;
   onOpenCurriculum: () => void;
 }
 
@@ -33,7 +32,6 @@ export function LoginPage({
   isLoggingIn,
   loginError,
   onGoogleLogin,
-  onSsoStart,
   onOpenCurriculum,
 }: LoginPageProps) {
   const liveSessions = sessions
@@ -118,35 +116,6 @@ export function LoginPage({
                 </span>
                 <span>{isLoggingIn ? 'Menghubungkan Akun...' : 'Masuk dengan Google'}</span>
               </button>
-
-              <a
-                href="/auth/ui/login"
-                target="_top"
-                aria-disabled={isLoggingIn}
-                onClick={(e) => {
-                  if (isLoggingIn) {
-                    e.preventDefault();
-                    return;
-                  }
-                  onSsoStart?.();
-                }}
-                data-testid="sso-ui-login-button"
-                className={`w-full inline-flex items-center justify-center gap-3 px-5 py-2.5 min-h-[52px] rounded-md bg-navy text-ivory font-label hover:opacity-90 active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy transition-opacity duration-state-change ease-state-change cursor-pointer ${
-                  isLoggingIn ? 'opacity-70 pointer-events-none' : ''
-                }`}
-              >
-                <span className="w-7 h-7 inline-flex items-center justify-center shrink-0">
-                  <UiMakaraLogo className="w-6 h-6 object-contain shrink-0" />
-                </span>
-                <span className="flex flex-col items-start leading-tight text-left">
-                  <span className="text-label-lg font-semibold">
-                    Masuk dengan SSO UI
-                  </span>
-                  <span className="text-[11px] font-normal text-pale-shell">
-                    SSO Universitas Indonesia
-                  </span>
-                </span>
-              </a>
             </div>
 
             <div className="flex items-start gap-2.5 p-3.5 rounded-md bg-pale-shell/40 border border-navy/15 text-light-on-surface">
@@ -158,8 +127,8 @@ export function LoginPage({
                 Platform ini hanya dapat diakses oleh mahasiswa UI menggunakan akun Google{' '}
                 <span className="font-mono text-mono-md font-semibold text-navy">
                   @ui.ac.id
-                </span>{' '}
-                atau SSO Universitas Indonesia.
+                </span>
+                .
               </p>
             </div>
 

@@ -61,7 +61,7 @@ export function ProfilPage({
           Profil Mahasiswa
         </h1>
         <p className="font-body text-body-lg text-light-on-surface-variant">
-          Informasi akun UI (Google @ui.ac.id / SSO Universitas Indonesia) yang terhubung dengan RuangBareng.
+          Informasi akun Google UI (@ui.ac.id) yang terhubung dengan RuangBareng.
         </p>
       </header>
 

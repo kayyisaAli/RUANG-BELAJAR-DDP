@@ -8,7 +8,6 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { FASILKOM_COURSES, FASILKOM_CAMPUS_SPOTS } from './src/data/courses.ts';
 import {
-  ADMIN_APPROVED_CAS_ALLOWLIST,
   isRegisteredFasilkomEmail,
   formatStudentNameFromEmail,
   isUiDomainEmail,
@@ -39,13 +38,8 @@ import {
 } from './src/utils/studyLogic.ts';
 import {
   CasSsoError,
-  CasTransactionManager,
   AccountLinkingGuard,
   SessionAndHandoffManager,
-  getCasConfiguration,
-  mapCasAttributesToIdentity,
-  mintFirebaseCustomToken,
-  validateCasTicketServerToServer,
   verifyFirebaseIdTokenServerSide,
 } from './src/utils/casSsoUi.ts';
 import firebaseAppletConfig from './firebase-applet-config.json' with { type: 'json' };
@@ -1270,9 +1264,8 @@ async function startServer() {
   });
 
   // ==========================================================================
-  // 11. UI CAS SSO (2.0/3.0) + GOOGLE @UI.AC.ID VERIFICATION & SESSION LIFECYCLE
+  // 11. GOOGLE @UI.AC.ID VERIFICATION & SESSION LIFECYCLE
   // ==========================================================================
-  const casTxManager = new CasTransactionManager();
   const accountLinkingGuard = new AccountLinkingGuard();
   const sessionManager = new SessionAndHandoffManager();
 
@@ -1310,199 +1303,13 @@ async function startServer() {
       : `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
   }
 
-  function resolveRuntimeCasConfig() {
-    const envInput: Record<string, string | undefined> = { ...process.env };
-    if (!envInput.APP_BASE_URL && envInput.APP_URL) {
-      envInput.APP_BASE_URL = envInput.APP_URL;
-    }
-    return getCasConfiguration(envInput);
-  }
-
-  // 11A. UI CAS SSO Status: GET /auth/ui/status (safe, non-secret status)
-  app.get('/auth/ui/status', (_req, res) => {
-    try {
-      const config = resolveRuntimeCasConfig();
-      res.json({
-        ok: true,
-        enabled: true,
-        env: config.env,
-        casBaseUrl: config.casBaseUrl,
-        serviceUrl: config.serviceUrl,
-        supportedServiceUrls: config.supportedServiceUrls,
-        appBaseUrl: config.appBaseUrl,
-        customTokenReady: Boolean(
-          process.env.FIREBASE_SERVICE_ACCOUNT_EMAIL &&
-            process.env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY
-        ),
-      });
-    } catch (err: unknown) {
-      const code = err instanceof CasSsoError ? err.code : 'INVALID_CONFIG';
-      res.json({
-        ok: false,
-        enabled: false,
-        code,
-        error: 'Konfigurasi SSO UI belum lengkap atau tidak valid.',
-      });
-    }
-  });
-
-  // Shared CAS callback validation handler for both /auth/ui/callback and /auth/ui/login?ticket=...
-  async function handleUiCasCallback(req: express.Request, res: express.Response) {
-    const cookies = parseCookieHeader(req.headers.cookie);
-    const ticket = typeof req.query.ticket === 'string' ? req.query.ticket : '';
-    const txId = cookies.rb_cas_tx;
-    const browserNonce = cookies.rb_cas_nonce;
-
-    try {
-      const config = resolveRuntimeCasConfig();
-      const consumed = casTxManager.verifyAndConsumeCallback({
-        ticket,
-        txId,
-        browserNonceCookie: browserNonce,
-      });
-
-      const casSuccess = await validateCasTicketServerToServer({
-        config,
-        ticket: consumed.ticket,
-        exactServiceUrl: consumed.exactServiceUrl,
-      });
-
-      const identity = mapCasAttributesToIdentity(casSuccess, {
-        adminApprovedAllowlist: ADMIN_APPROVED_CAS_ALLOWLIST,
-      });
-
-      accountLinkingGuard.registerOrVerifyAccount({
-        uid: identity.uid,
-        authMethod: 'ui_sso_cas',
-        casUsername: identity.casUsername,
-        verifiedEmail: identity.verifiedEmail,
-      });
-
-      const handoffCode = sessionManager.createHandoffCode(identity, browserNonce || '');
-
-      console.info(
-        `[auth/ui/callback] status=success eligible=${identity.authorization.eligible} ts=${new Date().toISOString()}`
-      );
-      res.setHeader('Set-Cookie', `rb_cas_tx=; ${buildCookieAttrs(req, 0)}`);
-      res.redirect(302, `/login?sso_handoff=${encodeURIComponent(handoffCode)}`);
-    } catch (err: unknown) {
-      const errCode = err instanceof CasSsoError ? err.code : 'CAS_AUTHENTICATION_FAILURE';
-      console.warn(
-        `[auth/ui/callback] status=fail category=${errCode} ts=${new Date().toISOString()}`
-      );
-      res.setHeader('Set-Cookie', [
-        `rb_cas_tx=; ${buildCookieAttrs(req, 0)}`,
-        `rb_cas_nonce=; ${buildCookieAttrs(req, 0)}`,
-      ]);
-      res.redirect(302, `/login?sso_error=${encodeURIComponent(errCode)}`);
-    }
-  }
-
-  // 11A-2. UI CAS SSO Initiation & Login-Path Callback: GET /auth/ui/login
-  // Supports both starting login (no ?ticket) and receiving CAS callback (?ticket=ST-...)
-  app.get('/auth/ui/login', async (req, res) => {
-    if (Object.prototype.hasOwnProperty.call(req.query, 'ticket')) {
-      await handleUiCasCallback(req, res);
-      return;
-    }
-
-    try {
-      const config = resolveRuntimeCasConfig();
-      const rawVersion = typeof req.query.service_version === 'string' ? req.query.service_version : '';
-      const serviceVersion =
-        rawVersion === 'login' ? 'login' : rawVersion === 'callback' ? 'callback' : undefined;
-      const tx = casTxManager.createTransaction(config, Date.now(), { serviceVersion });
-      res.setHeader('Set-Cookie', [
-        `rb_cas_tx=${encodeURIComponent(tx.txId)}; ${buildCookieAttrs(req, 300)}`,
-        `rb_cas_nonce=${encodeURIComponent(tx.browserNonce)}; ${buildCookieAttrs(req, 300)}`,
-      ]);
-      if (req.query.format === 'json') {
-        res.json({
-          ok: true,
-          casRedirectUrl: tx.casRedirectUrl,
-          serviceUrl: tx.exactServiceUrl,
-          supportedServiceUrls: config.supportedServiceUrls,
-        });
-        return;
-      }
-      res.redirect(302, tx.casRedirectUrl);
-    } catch (err: unknown) {
-      const errCode = err instanceof CasSsoError ? err.code : 'INVALID_CONFIG';
-      console.warn(`[auth/ui/login] status=fail category=${errCode} ts=${new Date().toISOString()}`);
-      res.redirect(302, `/login?sso_error=${encodeURIComponent(errCode)}`);
-    }
-  });
-
-  // 11A-3. UI CAS SSO Callback: GET /auth/ui/callback?ticket=ST-...
-  app.get('/auth/ui/callback', handleUiCasCallback);
-
-  // 11A-4. UI CAS SSO One-Time Handoff Exchange: POST /auth/ui/exchange
-  app.post('/auth/ui/exchange', (req, res) => {
-    const xRequestedWith = String(req.headers['x-requested-with'] || '').trim();
-    if (!xRequestedWith && !req.headers.origin) {
-      res.status(403).json({
-        ok: false,
-        code: 'CSRF_VALIDATION_FAILED',
-        error: 'Header keamanan permintaan tidak valid.',
-      });
-      return;
-    }
-
-    const cookies = parseCookieHeader(req.headers.cookie);
-    const code = typeof req.body?.code === 'string' ? req.body.code : '';
-    const browserNonce = cookies.rb_cas_nonce;
-
-    try {
-      const { session, identity } = sessionManager.exchangeHandoffCodeForSession({
-        code,
-        browserNonceCookie: browserNonce,
-      });
-
-      let customToken: string | null = null;
-      if (
-        process.env.FIREBASE_SERVICE_ACCOUNT_EMAIL &&
-        process.env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY
-      ) {
-        try {
-          customToken = mintFirebaseCustomToken({
-            uid: identity.uid,
-            claims: identity.claims,
-            serviceAccountEmail: process.env.FIREBASE_SERVICE_ACCOUNT_EMAIL,
-            serviceAccountPrivateKey: process.env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY,
-          });
-        } catch {
-          customToken = null;
-        }
-      }
-
-      res.setHeader('Set-Cookie', [
-        `rb_session=${encodeURIComponent(session.sessionId)}; ${buildCookieAttrs(req, 28800)}`,
-        `rb_cas_nonce=; ${buildCookieAttrs(req, 0)}`,
-      ]);
-      res.json({ ok: true, session, customToken });
-    } catch (err: unknown) {
-      const status = err instanceof CasSsoError ? err.httpStatus : 401;
-      const errCode = err instanceof CasSsoError ? err.code : 'INVALID_TRANSACTION_STATE';
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Pertukaran kode sesi SSO Universitas Indonesia gagal.';
-      res.status(status).json({ ok: false, code: errCode, error: msg });
-    }
-  });
-
-  // 11A-5. UI CAS SSO Global Logout Endpoint: GET /auth/ui/logout
-  app.get('/auth/ui/logout', (req, res) => {
-    const sessionId = extractSessionIdFromRequest(req);
-    sessionManager.revokeSession(sessionId);
-    res.setHeader('Set-Cookie', `rb_session=; ${buildCookieAttrs(req, 0)}`);
-    try {
-      const config = resolveRuntimeCasConfig();
-      const logoutUrl = new URL(`${config.casBaseUrl}/logout`);
-      res.redirect(302, logoutUrl.toString());
-    } catch {
-      res.redirect(302, '/login');
-    }
+  // 11A. UI CAS SSO Endpoints Removed (Google @ui.ac.id login only)
+  app.all('/auth/ui/*', (_req, res) => {
+    res.status(410).json({
+      ok: false,
+      error: 'SSO_UI_REMOVED',
+      message: 'Login SSO UI telah dihapus. Silakan masuk menggunakan akun Google (@ui.ac.id).',
+    });
   });
 
   // 11B. Zero-IAM Server-Side Firebase ID Token Verification: POST /auth/google/verify-token

@@ -2,7 +2,6 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
-  signInWithCustomToken,
   signInWithPopup,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
@@ -256,62 +255,6 @@ export async function signInWithSecondaryGoogleOAuth(): Promise<VerifiedClientSe
     uiSsoVerified: false,
     eligible: Boolean(data.session.eligible),
     firebaseCustomTokenAuthenticated: true,
-  };
-
-  setActiveMemorySession(verifiedSession);
-  return verifiedSession;
-}
-
-/**
- * Exchanges a one-time UI CAS SSO handoff code for an HttpOnly server session
- * (and optional Firebase Custom Token when IAM signing is configured).
- */
-export async function exchangeUiSsoHandoffCode(
-  code: string
-): Promise<VerifiedClientSession> {
-  const response = await fetch('/auth/ui/exchange', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'RuangBareng-Auth',
-    },
-    credentials: 'include',
-    body: JSON.stringify({ code }),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.ok || !data.session) {
-    throw new Error(
-      data.error ||
-        'Gagal menukar kode sesi SSO Universitas Indonesia. Silakan ulangi login.'
-    );
-  }
-
-  let customTokenAuthenticated = false;
-  if (typeof data.customToken === 'string' && data.customToken.length > 0) {
-    try {
-      await signInWithCustomToken(auth, data.customToken);
-      customTokenAuthenticated = true;
-    } catch {
-      customTokenAuthenticated = false;
-    }
-  }
-
-  const verifiedSession: VerifiedClientSession = {
-    sessionToken: data.session.sessionId,
-    csrfToken: data.session.csrfToken,
-    uid: data.session.uid,
-    casUsername: data.session.casUsername || null,
-    nama: data.session.fullName,
-    email:
-      data.session.email ||
-      (data.session.casUsername ? `${data.session.casUsername}@ui.ac.id` : null),
-    prodi: data.session.prodi || 'IK',
-    angkatan: data.session.angkatan || 2023,
-    authMethod: 'ui_sso_cas',
-    uiSsoVerified: true,
-    eligible: Boolean(data.session.eligible),
-    firebaseCustomTokenAuthenticated: customTokenAuthenticated,
   };
 
   setActiveMemorySession(verifiedSession);

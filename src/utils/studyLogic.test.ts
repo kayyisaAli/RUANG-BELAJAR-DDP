@@ -26,7 +26,6 @@ import {
   sanitizeDownloadFilename,
   formatFileSize,
   evaluateCurriculumCreateSessionAccess,
-  formatSsoErrorMessage,
   type StudySessionRecord,
   type StudyLogRecord,
 } from './studyLogic';
@@ -39,12 +38,7 @@ import {
   PROGRAM_CURRICULUM_SUMMARIES,
 } from '../data/curriculum2024';
 import {
-  getCasConfiguration,
-  CasTransactionManager,
-  parseCasServiceResponseXml,
-  mapCasAttributesToIdentity,
   SessionAndHandoffManager,
-  mintFirebaseCustomToken,
   verifyFirebaseIdTokenServerSide,
 } from './casSsoUi';
 import crypto from 'node:crypto';
@@ -358,153 +352,7 @@ test('Pomodoro timer formatter, pair programming rotation, poll calculation, and
   assert.ok(ics.includes('SUMMARY:[RuangBareng] Struktur Data & Algoritma (CSGE602040)'));
 });
 
-test('UI CAS SSO configuration, transaction replay guard, XML XXE rejection, and Fasilkom org code mapping work securely', () => {
-  // Default production Google AI Studio Published App configuration
-  const prodConfig = getCasConfiguration({});
-  assert.equal(prodConfig.env, 'production');
-  assert.equal(
-    prodConfig.appBaseUrl,
-    'https://ruangbareng-kolaborasi-belajar-fasilkom-ui.ai.studio'
-  );
-  assert.equal(
-    prodConfig.serviceUrl,
-    'https://ruangbareng-kolaborasi-belajar-fasilkom-ui.ai.studio/auth/ui/callback'
-  );
-  assert.equal(prodConfig.casBaseUrl, 'https://sso.ui.ac.id/cas');
-
-  const config = getCasConfiguration({
-    UI_SSO_ENV: 'development',
-    CAS_SERVER: 'https://sso.ui.ac.id/cas2',
-    APP_BASE_URL: 'http://localhost:3000',
-    UI_SSO_SERVICE_URL: 'http://localhost:3000/auth/ui/callback',
-  });
-  assert.equal(config.env, 'development');
-  assert.equal(config.casBaseUrl, 'https://sso.ui.ac.id/cas2');
-
-  // Production must reject /cas2 endpoint whether via CAS_SERVER or UI_SSO_CAS_BASE_URL
-  assert.throws(() =>
-    getCasConfiguration({
-      UI_SSO_ENV: 'production',
-      CAS_SERVER: 'https://sso.ui.ac.id/cas2',
-      APP_BASE_URL: 'https://ruangbareng-kolaborasi-belajar-fasilkom-ui.ai.studio',
-      UI_SSO_SERVICE_URL:
-        'https://ruangbareng-kolaborasi-belajar-fasilkom-ui.ai.studio/auth/ui/callback',
-    })
-  );
-
-  // Transaction creation, canonical serviceUrl identity, browser binding, and single-use ticket replay prevention
-  const txManager = new CasTransactionManager();
-  const prodTx = txManager.createTransaction(prodConfig, 1000);
-  assert.equal(
-    prodTx.exactServiceUrl,
-    'https://ruangbareng-kolaborasi-belajar-fasilkom-ui.ai.studio/auth/ui/callback'
-  );
-  assert.equal(
-    prodTx.casRedirectUrl,
-    'https://sso.ui.ac.id/cas/login?service=https%3A%2F%2Fruangbareng-kolaborasi-belajar-fasilkom-ui.ai.studio%2Fauth%2Fui%2Fcallback'
-  );
-  const tx = txManager.createTransaction(config, 1000);
-  assert.throws(
-    () =>
-      txManager.verifyAndConsumeCallback({
-        ticket: 'ST-123456-abcdef',
-        txId: tx.txId,
-        browserNonceCookie: 'wrong-nonce',
-        nowMs: 2000,
-      }),
-    /Anti-Login-CSRF/
-  );
-
-  const tx2 = txManager.createTransaction(config, 1000);
-  const consumed = txManager.verifyAndConsumeCallback({
-    ticket: 'ST-987654-valid',
-    txId: tx2.txId,
-    browserNonceCookie: tx2.browserNonce,
-    nowMs: 2000,
-  });
-  assert.equal(consumed.ticket, 'ST-987654-valid');
-
-  // Replay of the same ticket must be rejected
-  const tx3 = txManager.createTransaction(config, 1000);
-  assert.throws(
-    () =>
-      txManager.verifyAndConsumeCallback({
-        ticket: 'ST-987654-valid',
-        txId: tx3.txId,
-        browserNonceCookie: tx3.browserNonce,
-        nowMs: 2500,
-      }),
-    /Replay Attack/
-  );
-
-  // Hardened CAS XML parser blocks XXE/DTD, detects unwhitelisted service failure, and parses valid Fasilkom UI attributes
-  assert.throws(
-    () =>
-      parseCasServiceResponseXml(
-        '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas"></cas:serviceResponse>'
-      ),
-    /XXE/
-  );
-
-  assert.throws(
-    () =>
-      parseCasServiceResponseXml(
-        "<cas:serviceResponse xmlns:cas='http://www.yale.edu/tp/cas'><cas:authenticationFailure code='Service not allowed to validate tickets.'>Service not allowed to validate tickets.</cas:authenticationFailure></cas:serviceResponse>"
-      ),
-    /Service not allowed to validate tickets/
-  );
-
-  const parsedXml = parseCasServiceResponseXml(`
-    <cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas">
-      <cas:authenticationSuccess>
-        <cas:user>muhammad.rizal63</cas:user>
-        <cas:attributes>
-          <cas:ldap_cn>Muhammad Rizal</cas:ldap_cn>
-          <cas:peran_user>mahasiswa</cas:peran_user>
-          <cas:kd_org>02.00.12.01</cas:kd_org>
-          <cas:npm>2306123456</cas:npm>
-        </cas:attributes>
-      </cas:authenticationSuccess>
-    </cas:serviceResponse>
-  `);
-  const identity = mapCasAttributesToIdentity(parsedXml);
-  assert.equal(identity.uid, 'ui-cas-muhammad_rizal63');
-  assert.equal(identity.studyProgram, 'SI');
-  assert.equal(identity.derivedAngkatan, 2023);
-  assert.equal(identity.authorization.eligible, true);
-
-  // Non-Fasilkom faculty (e.g., 01.00.04.01 FT) is rejected
-  const nonFasilkomXml = parseCasServiceResponseXml(`
-    <cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas">
-      <cas:authenticationSuccess>
-        <cas:user>budi.teknik</cas:user>
-        <cas:attributes>
-          <cas:ldap_cn>Budi Teknik</cas:ldap_cn>
-          <cas:peran_user>mahasiswa</cas:peran_user>
-          <cas:kd_org>01.00.04.01</cas:kd_org>
-        </cas:attributes>
-      </cas:authenticationSuccess>
-    </cas:serviceResponse>
-  `);
-  const nonFasilkomIdentity = mapCasAttributesToIdentity(nonFasilkomXml);
-  assert.equal(nonFasilkomIdentity.authorization.eligible, false);
-  assert.equal(nonFasilkomIdentity.authorization.reasonCode, 'FACULTY_NOT_FASILKOM');
-});
-
-test('Zero-IAM Firebase ID Token verification, Custom Token fail-closed guard, and session lifecycle work', async () => {
-  // 1. Custom token minter fails closed when service account signing is unavailable on Starter Tier
-  assert.throws(
-    () =>
-      mintFirebaseCustomToken({
-        uid: 'ui-cas-muhammad.rizal63',
-        claims: {
-          ui_sso_verified: true,
-          auth_method: 'ui_sso_cas',
-          cas_username: 'muhammad.rizal63',
-        },
-      }),
-    /iam\.serviceAccounts\.signBlob/
-  );
+test('Zero-IAM Firebase ID Token verification and Google session lifecycle work', async () => {
 
   // 2. Zero-IAM Server-Side Firebase ID Token RSA-SHA256 verification works with public certificates
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
@@ -546,18 +394,17 @@ test('Zero-IAM Firebase ID Token verification, Custom Token fail-closed guard, a
   // 3. Session creation, CSRF verification, and logout revocation
   const sessionMgr = new SessionAndHandoffManager();
   const sess = sessionMgr.createRegeneratedSession({
-    uid: 'ui-cas-muhammad.rizal63',
-    casUsername: 'muhammad.rizal63',
+    uid: 'firebase-uid-123',
+    casUsername: null,
     fullName: 'Muhammad Rizal',
     email: 'muhammad.rizal63@ui.ac.id',
     prodi: 'SI',
     angkatan: 2023,
-    authMethod: 'ui_sso_cas',
-    uiSsoVerified: true,
+    authMethod: 'google_oauth',
+    uiSsoVerified: false,
     claims: {
-      ui_sso_verified: true,
-      auth_method: 'ui_sso_cas',
-      cas_username: 'muhammad.rizal63',
+      ui_sso_verified: false,
+      auth_method: 'google_oauth',
     },
     eligible: true,
     nowMs: 1000,
@@ -566,7 +413,7 @@ test('Zero-IAM Firebase ID Token verification, Custom Token fail-closed guard, a
     requireCsrfToken: sess.csrfToken,
     nowMs: 2000,
   });
-  assert.equal(active.uid, 'ui-cas-muhammad.rizal63');
+  assert.equal(active.uid, 'firebase-uid-123');
 
   // Revoke session (logout) and verify subsequent access is rejected
   assert.equal(sessionMgr.revokeSession(sess.sessionId), true);
@@ -772,114 +619,6 @@ test('evaluateCurriculumCreateSessionAccess blocks unauthenticated users with lo
   assert.equal(authResult.allowed, true);
   assert.equal(authResult.notificationMessage, null);
   assert.equal(authResult.redirectRoute, '/buat-sesi');
-});
-
-test('formatSsoErrorMessage localizes CAS errors safely and SessionAndHandoffManager enforces single-use handoff exchange', () => {
-  assert.match(formatSsoErrorMessage('MISSING_TICKET'), /Ticket autentikasi SSO UI/i);
-  assert.match(formatSsoErrorMessage('UNAUTHORIZED_FACULTY'), /Fasilkom UI/i);
-  assert.match(formatSsoErrorMessage('SERVICE_MISMATCH'), /Service URL/i);
-  assert.match(formatSsoErrorMessage('UNKNOWN_ERROR'), /SSO Universitas Indonesia gagal/i);
-
-  const parsedXml = parseCasServiceResponseXml(`
-    <cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas">
-      <cas:authenticationSuccess>
-        <cas:user>kayyisa.ali</cas:user>
-        <cas:attributes>
-          <cas:ldap_cn>Kayyisa Ali</cas:ldap_cn>
-          <cas:peran_user>mahasiswa</cas:peran_user>
-          <cas:kd_org>01.00.12.01</cas:kd_org>
-          <cas:npm>2306123456</cas:npm>
-        </cas:attributes>
-      </cas:authenticationSuccess>
-    </cas:serviceResponse>
-  `);
-  const identity = mapCasAttributesToIdentity(parsedXml);
-  const mgr = new SessionAndHandoffManager();
-  const handoffCode = mgr.createHandoffCode(identity, 'browser-nonce-abc', 1000);
-
-  // Wrong browser nonce must fail
-  assert.throws(
-    () =>
-      mgr.exchangeHandoffCodeForSession({
-        code: handoffCode,
-        browserNonceCookie: 'wrong-nonce',
-        nowMs: 2000,
-      }),
-    /Browser tidak cocok/
-  );
-
-  // Valid single-use handoff exchange succeeds and second use is blocked
-  const handoffCode2 = mgr.createHandoffCode(identity, 'browser-nonce-xyz', 1000);
-  const exchanged = mgr.exchangeHandoffCodeForSession({
-    code: handoffCode2,
-    browserNonceCookie: 'browser-nonce-xyz',
-    nowMs: 2000,
-  });
-  assert.equal(exchanged.session.authMethod, 'ui_sso_cas');
-  assert.equal(exchanged.session.uiSsoVerified, true);
-  assert.throws(
-    () =>
-      mgr.exchangeHandoffCodeForSession({
-        code: handoffCode2,
-        browserNonceCookie: 'browser-nonce-xyz',
-        nowMs: 2500,
-      }),
-    /sudah pernah ditukarkan/
-  );
-});
-
-test('getCasConfiguration and CasTransactionManager support both /auth/ui/callback and /auth/ui/login service URLs', () => {
-  const netlifyCallbackCfg = getCasConfiguration({
-    UI_SSO_ENV: 'production',
-    APP_BASE_URL: 'https://ruangbareng-ui.netlify.app',
-    UI_SSO_SERVICE_URL: 'https://ruangbareng-ui.netlify.app/auth/ui/callback',
-  });
-  assert.equal(
-    netlifyCallbackCfg.serviceUrl,
-    'https://ruangbareng-ui.netlify.app/auth/ui/callback'
-  );
-  assert.deepEqual(netlifyCallbackCfg.supportedServiceUrls, [
-    'https://ruangbareng-ui.netlify.app/auth/ui/callback',
-    'https://ruangbareng-ui.netlify.app/auth/ui/login',
-  ]);
-
-  const netlifyLoginCfg = getCasConfiguration({
-    UI_SSO_ENV: 'production',
-    APP_BASE_URL: 'https://ruangbareng-ui.netlify.app',
-    UI_SSO_SERVICE_URL: 'https://ruangbareng-ui.netlify.app/auth/ui/login',
-  });
-  assert.equal(
-    netlifyLoginCfg.serviceUrl,
-    'https://ruangbareng-ui.netlify.app/auth/ui/login'
-  );
-  assert.deepEqual(netlifyLoginCfg.supportedServiceUrls, [
-    'https://ruangbareng-ui.netlify.app/auth/ui/callback',
-    'https://ruangbareng-ui.netlify.app/auth/ui/login',
-  ]);
-
-  const txManager = new CasTransactionManager();
-  const txLogin = txManager.createTransaction(netlifyCallbackCfg, 1000, {
-    serviceVersion: 'login',
-  });
-  assert.equal(
-    txLogin.exactServiceUrl,
-    'https://ruangbareng-ui.netlify.app/auth/ui/login'
-  );
-  assert.equal(
-    txLogin.casRedirectUrl,
-    'https://sso.ui.ac.id/cas/login?service=https%3A%2F%2Fruangbareng-ui.netlify.app%2Fauth%2Fui%2Flogin'
-  );
-
-  const consumedLogin = txManager.verifyAndConsumeCallback({
-    ticket: 'ST-dual-route-test',
-    txId: txLogin.txId,
-    browserNonceCookie: txLogin.browserNonce,
-    nowMs: 2000,
-  });
-  assert.equal(
-    consumedLogin.exactServiceUrl,
-    'https://ruangbareng-ui.netlify.app/auth/ui/login'
-  );
 });
 
 
