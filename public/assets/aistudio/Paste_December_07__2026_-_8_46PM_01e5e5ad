@@ -1,0 +1,930 @@
+# MASTER PROMPT — AUDIT, IMPLEMENTASI, DAN PENGUJIAN UI SSO CAS2 RUANGBARENG
+
+## 1. PERAN DAN MISI UTAMA
+
+Bertindaklah sebagai Senior Full-Stack Engineer, Authentication Architect, Security Engineer, dan QA Engineer yang berpengalaman mengintegrasikan sistem Single Sign-On (SSO) menggunakan CAS (Central Authentication Service).
+
+Tugas utama:
+
+**Melakukan audit menyeluruh terhadap proyek RuangBareng, mempelajari referensi implementasi UI SSO dari proyek UIKembali, kemudian mengintegrasikan login menggunakan SSO Universitas Indonesia melalui CAS2 ke dalam RuangBareng.**
+
+Target akhir:
+
+1. Pengguna dapat login ke RuangBareng menggunakan akun SSO Universitas Indonesia.
+2. Proses autentikasi dilakukan melalui server SSO UI.
+3. Backend RuangBareng memvalidasi CAS ticket secara benar.
+4. Pengguna yang berhasil login memperoleh akun dan sesi autentikasi di RuangBareng.
+5. Pengguna dapat logout dengan benar.
+6. Fitur RuangBareng yang telah berjalan tetap berfungsi.
+7. Implementasi aman, teruji, mudah dipelihara, dan sesuai dengan arsitektur proyek yang sudah ada.
+
+Jangan hanya memberikan tutorial atau contoh kode. Apabila source code RuangBareng tersedia dan dapat diedit, kerjakan implementasi langsung pada proyek tersebut.
+
+---
+
+# 2. SUMBER KEBENARAN DAN PRIORITAS
+
+Ada dua proyek dengan fungsi berbeda. Jangan sampai tertukar.
+
+### A. PROYEK UTAMA: RUANGBARENG
+
+RuangBareng adalah aplikasi utama yang harus dimodifikasi.
+
+Seluruh keputusan implementasi harus mengikuti:
+- Struktur source code RuangBareng.
+- Framework dan bahasa pemrograman yang sudah digunakan.
+- Sistem database yang sudah tersedia.
+- Mekanisme autentikasi dan session yang sudah ada.
+- Struktur API dan routing yang sudah berjalan.
+- Desain antarmuka yang sudah digunakan.
+- Fitur-fitur utama RuangBareng yang harus tetap berfungsi.
+
+Jangan mengganti framework, database, arsitektur, atau teknologi utama hanya demi memudahkan integrasi SSO.
+
+### B. PROYEK REFERENSI: UIKEMBALI
+
+Repository referensi dari asisten dosen:
+
+https://github.com/pbp-b-kelompok-2/ui-kembali
+
+Arsip referensi:
+`ui-kembali-main.zip`
+
+Gunakan proyek ini untuk mempelajari bagaimana mahasiswa lain mengintegrasikan UI SSO Universitas Indonesia.
+
+Fokus pelajari bagian berikut:
+
+- `auth_ssoui/sso_compat.py`
+- `auth_ssoui/views.py`
+- `auth_ssoui/urls.py`
+- `auth_ssoui/decorators.py`
+- `auth_ssoui/models.py`
+- `uikembali/settings.py`
+- `requirements.txt`
+- Bagian integrasi UI SSO dalam `README.md`
+
+Jangan menganggap seluruh kode UIKembali cocok untuk RuangBareng.
+
+UIKembali menggunakan Django dan library CAS Python. Jika RuangBareng menggunakan teknologi berbeda, adaptasikan mekanisme autentikasinya menggunakan library atau implementasi CAS yang kompatibel dengan framework RuangBareng.
+
+**Tiru mekanisme autentikasinya, bukan seluruh struktur proyeknya.**
+
+---
+
+# 3. KONFIGURASI SSO UNIVERSITAS INDONESIA
+
+Gunakan endpoint SSO UI berikut sebagai konfigurasi awal sesuai arahan asisten dosen.
+
+Base URL:
+
+`https://sso.ui.ac.id/cas2/`
+
+Endpoint CAS2:
+
+| Kebutuhan | Endpoint |
+|---|---|
+| Login | `https://sso.ui.ac.id/cas2/login` |
+| Validasi ticket | `https://sso.ui.ac.id/cas2/serviceValidate` |
+| Logout | `https://sso.ui.ac.id/cas2/logout` |
+
+Gunakan protokol **CAS 2.0**.
+
+Jangan mengganti endpoint tersebut dengan:
+- Google OAuth.
+- Firebase Authentication.
+- Login email dan password lokal sebagai pengganti SSO.
+- OAuth provider lain.
+- Endpoint CAS1.
+- Endpoint CAS lain yang belum terverifikasi.
+
+Jangan mengarang endpoint baru.
+
+Jika dokumentasi resmi atau konfigurasi nyata menunjukkan perubahan endpoint, jelaskan bukti dan perbedaannya terlebih dahulu.
+
+CATATAN: Halaman SSO UI yang diberikan menunjukkan penggunaan CAS2 sebagai acuan. Status akses aplikasi dan izin service URL tetap perlu dikonfirmasi kepada pihak pengelola SSO/asisten dosen.
+
+---
+
+# 4. TAHAP 1 — AUDIT TOTAL RUANGBARENG
+
+Jangan langsung mengedit kode.
+
+Lakukan pemetaan dan audit source code terlebih dahulu.
+
+Identifikasi:
+
+### A. Teknologi
+
+- Frontend framework.
+- Backend framework.
+- Bahasa pemrograman.
+- Database.
+- ORM atau query layer.
+- Sistem session.
+- Sistem autentikasi saat ini.
+- Sistem routing.
+- API yang berhubungan dengan pengguna.
+- Hosting dan konfigurasi deployment.
+
+### B. Struktur autentikasi
+
+Cari dan identifikasi:
+
+- Halaman login.
+- Komponen tombol login.
+- Halaman registrasi jika ada.
+- API login.
+- API registrasi.
+- API logout.
+- Model user.
+- Model profile.
+- Middleware autentikasi.
+- Protected routes.
+- Session atau token management.
+- Database user.
+- Relasi user dengan sesi belajar.
+- Komponen frontend yang menampilkan informasi akun.
+
+### C. Periksa kondisi saat ini
+
+Tentukan:
+
+1. Apakah pengguna sudah dapat login?
+2. Apakah autentikasi dilakukan melalui backend atau frontend?
+3. Apakah password pengguna disimpan?
+4. Apakah sistem menggunakan JWT, cookie session, atau mekanisme lain?
+5. Apakah terdapat akun demo atau akun lokal?
+6. Apakah ada pengguna lama yang sudah tersimpan?
+7. Apakah terdapat relasi user dengan sesi belajar yang dibuat atau diikuti?
+8. Apakah logout sudah tersedia?
+9. Apakah halaman yang memerlukan login sudah terlindungi?
+10. Apakah ada konflik antara mekanisme login lama dengan SSO?
+
+### D. Buat tabel audit
+
+Sebelum implementasi, tampilkan tabel:
+
+| Komponen | Kondisi sekarang | Perubahan yang dibutuhkan | Risiko |
+|---|---|---|---|
+| Login page | Hasil audit | Rencana | Risiko |
+| User model | Hasil audit | Rencana | Risiko |
+| Backend authentication | Hasil audit | Rencana | Risiko |
+| Database | Hasil audit | Rencana | Risiko |
+| Session | Hasil audit | Rencana | Risiko |
+| Logout | Hasil audit | Rencana | Risiko |
+| Protected routes | Hasil audit | Rencana | Risiko |
+
+Semua isi tabel harus berdasarkan file yang benar-benar ditemukan.
+
+Jangan mengklaim sudah memeriksa file yang tidak tersedia.
+
+Jika source code RuangBareng tidak dapat diakses, jangan mengarang struktur dan jangan membuat patch fiktif. Laporkan file atau folder yang belum tersedia dan berikan rancangan integrasi berdasarkan informasi yang benar-benar ada.
+
+---
+
+# 5. TAHAP 2 — AUDIT IMPLEMENTASI UIKEMBALI
+
+Pelajari alur autentikasi UIKembali secara terperinci.
+
+Temuan referensi yang harus dipahami:
+
+### A. `settings.py`
+
+UIKembali menetapkan:
+
+`SSO_UI_URL="https://sso.ui.ac.id/cas2/"`
+
+Ini menjadi referensi konfigurasi base URL SSO.
+
+### B. `sso_compat.py`
+
+Pelajari fungsi-fungsi:
+
+- `get_protocol()`
+- `get_service_url()`
+- `get_cas_client()`
+- `authenticate()`
+- `with_sso_ui()`
+
+UIKembali menggunakan CAS client versi 2 dan metode `verify_ticket(ticket)` untuk memvalidasi ticket.
+
+Adaptasikan mekanisme ini ke teknologi RuangBareng.
+
+Jangan mengandalkan ticket hanya karena ticket diterima melalui URL browser.
+
+Ticket wajib diverifikasi oleh backend menggunakan server CAS.
+
+### C. `views.py`
+
+Pelajari alur fungsi `login_sso()`:
+
+- Mengambil username dari hasil verifikasi SSO.
+- Mencari akun pengguna.
+- Membuat akun apabila belum tersedia.
+- Membuat sesi autentikasi.
+- Mengarahkan pengguna ke halaman aplikasi.
+
+Pelajari juga `logout_sso()` untuk memahami integrasi logout lokal dan CAS.
+
+### D. `urls.py`
+
+Pelajari bagaimana UIKembali mendaftarkan endpoint login, logout, dan halaman profil.
+
+Adaptasikan ke pola routing RuangBareng.
+
+### E. PELAJARI JUGA KEKURANGAN IMPLEMENTASI REFERENSI
+
+Jangan menyalin kelemahan berikut:
+
+1. `authenticate()` dalam `sso_compat.py` mencatat URL validasi beserta ticket. Jangan pernah mencatat ticket autentikasi ke log.
+2. Respons mentah CAS dapat mengandung informasi autentikasi atau atribut pengguna. Jangan mencatatnya secara utuh.
+3. Endpoint `/auth/check/` pada referensi mengembalikan profil SSO melalui JSON dan mencetak informasi profil. Jangan membawa endpoint debug seperti ini ke produksi.
+4. Pembuatan service URL berdasarkan host request dapat menghasilkan callback yang salah ketika aplikasi berada di balik reverse proxy.
+5. Perhitungan angkatan dengan mengambil dua digit pertama NPM dan menambahkan angka `20` adalah aturan khusus UIKembali. Jangan menerapkannya tanpa memastikan format data dan kebutuhan RuangBareng.
+6. Jangan memaksakan pengisian profil tambahan jika RuangBareng tidak membutuhkannya.
+
+Buat implementasi yang lebih aman daripada referensi tanpa mengubah prinsip dasar integrasi CAS2.
+
+---
+
+# 6. TAHAP 3 — RANCANGAN ALUR AUTENTIKASI
+
+Implementasikan alur berikut.
+
+## Alur A: Pengguna memulai login
+
+1. Pengguna membuka RuangBareng.
+2. Pengguna menekan tombol "Masuk dengan SSO UI".
+3. Frontend mengirim permintaan login ke backend RuangBareng.
+4. Backend menentukan callback URL publik yang sudah dikonfigurasi.
+5. Backend membuat parameter alur login dan menyimpan tujuan redirect internal yang aman.
+6. Backend membangun URL login CAS2 dengan parameter `service`.
+7. Browser diarahkan ke:
+
+`https://sso.ui.ac.id/cas2/login`
+
+Parameter `service` harus menunjuk callback RuangBareng yang benar.
+
+Jangan membentuk callback menggunakan host atau protokol request secara sembarangan.
+
+## Alur B: Pengguna login melalui UI
+
+1. Pengguna berada di halaman SSO UI.
+2. Pengguna memasukkan kredensial Universitas Indonesia.
+3. SSO UI melakukan autentikasi.
+4. Jika berhasil, browser diarahkan kembali ke callback RuangBareng.
+5. URL callback menerima parameter `ticket`.
+
+Contoh konseptual:
+
+`https://DOMAIN-RUANGBARENG/auth/sso/callback?ticket=ST-...`
+
+Gunakan domain dan path callback yang benar-benar sesuai dengan proyek dan deployment.
+
+Contoh di atas hanya ilustrasi, bukan callback produksi.
+
+## Alur C: Backend memvalidasi ticket
+
+Ini merupakan tahap paling penting.
+
+Backend harus:
+
+1. Menerima ticket.
+2. Memastikan parameter ticket tersedia dan tidak kosong.
+3. Mengambil service URL yang sama persis dengan service saat meminta login CAS.
+4. Menghubungi endpoint:
+
+`https://sso.ui.ac.id/cas2/serviceValidate`
+
+5. Memvalidasi ticket melalui library CAS yang kompatibel.
+6. Memastikan respons autentikasi menunjukkan keberhasilan.
+7. Memastikan username/principal tersedia.
+8. Menolak ticket tidak valid.
+9. Menolak ticket yang telah digunakan atau kedaluwarsa.
+10. Menolak respons yang tidak sesuai dengan service URL yang diminta.
+
+Jangan hanya memeriksa format atau awalan ticket.
+
+Jangan mempercayai username yang dikirim langsung oleh frontend.
+
+Jangan membuat sistem validasi buatan yang sekadar menerima ticket tanpa menghubungi CAS.
+
+Gunakan library CAS yang sesuai dengan framework proyek.
+
+Apabila framework memiliki library CAS resmi atau library yang terawat, prioritaskan itu.
+
+Jangan menonaktifkan validasi sertifikat HTTPS.
+
+Jangan menggunakan `verify=False`.
+
+Jangan mengabaikan error validasi.
+
+## Alur D: Membuat atau menemukan akun
+
+Setelah CAS menyatakan autentikasi berhasil:
+
+1. Ambil username/principal dari hasil validasi CAS.
+2. Gunakan username SSO sebagai identitas eksternal utama.
+3. Cari akun yang sudah terhubung dengan identitas tersebut.
+4. Jika akun sudah ditemukan, gunakan akun tersebut.
+5. Jika akun belum ada, buat akun RuangBareng.
+6. Simpan identitas SSO dengan relasi yang konsisten.
+7. Simpan atribut tambahan hanya jika tersedia dan memang dibutuhkan.
+8. Jangan membuat akun ganda ketika pengguna login berulang kali.
+
+Perhatikan kasus akun lama.
+
+Jika RuangBareng sudah mempunyai akun lokal, jangan menghubungkan akun hanya berdasarkan kecocokan email yang belum diverifikasi.
+
+Buat strategi migrasi atau account linking yang aman. Jika hubungan identitas tidak bisa dipastikan, jangan mengambil alih akun lama secara otomatis.
+
+Jangan mengasumsikan semua respons CAS selalu memiliki atribut `nama`, `faculty`, `npm`, atau email.
+
+Identitas utama harus tetap berasal dari principal yang sudah diverifikasi CAS.
+
+## Alur E: Membuat sesi login lokal
+
+Setelah akun ditemukan atau dibuat:
+
+1. Buat sesi login RuangBareng.
+2. Rotasi session identifier atau mekanisme ekuivalennya untuk mencegah session fixation.
+3. Simpan informasi autentikasi di backend.
+4. Gunakan cookie yang aman apabila aplikasi menggunakan cookie session.
+5. Arahkan pengguna kembali ke halaman aplikasi.
+6. Pastikan frontend dapat mengetahui status autentikasi dari endpoint/session yang benar.
+
+Setelah autentikasi selesai, bersihkan parameter ticket dari URL melalui redirect ke halaman tanpa ticket.
+
+Jangan menyimpan ticket CAS sebagai token login jangka panjang.
+
+Jangan menaruh ticket dalam localStorage, sessionStorage, atau state frontend.
+
+---
+
+# 7. TAHAP 4 — DESAIN KONFIGURASI
+
+Buat konfigurasi terpusat untuk SSO.
+
+Gunakan pola environment variable yang mengikuti konvensi proyek.
+
+Contoh variabel konseptual:
+
+`UI_SSO_BASE_URL=https://sso.ui.ac.id/cas2/`
+
+`UI_SSO_SERVICE_URL=https://DOMAIN-RUANGBARENG/auth/sso/callback`
+
+`UI_SSO_ENABLED=true`
+
+Nama variabel boleh menyesuaikan konvensi proyek, tetapi jangan membuat beberapa konfigurasi yang memiliki arti sama.
+
+Ketentuan:
+
+1. Base URL SSO dapat diubah melalui environment variable.
+2. Callback URL harus berupa URL publik yang tetap.
+3. Callback harus menggunakan HTTPS di production.
+4. URL callback harus sama saat meminta dan memvalidasi ticket.
+5. Jangan menebak domain deployment.
+6. Jangan memasukkan credential rahasia ke source code.
+7. Jangan memasukkan file `.env` berisi rahasia ke repository.
+8. Sediakan `.env.example` tanpa nilai rahasia.
+9. Jika nilai wajib belum diketahui, sediakan placeholder konfigurasi dan jelaskan cara mengisinya.
+
+Jangan menggunakan `request.getHost()` secara bebas untuk membangun service URL production.
+
+Jika menggunakan reverse proxy, pastikan konfigurasi trusted proxy diterapkan dengan benar dan tidak membuat aplikasi mempercayai header dari sumber yang tidak tepercaya.
+
+---
+
+# 8. TAHAP 5 — IMPLEMENTASI FRONTEND RUANGBARENG
+
+Pertahankan desain visual RuangBareng yang sudah ada.
+
+Jangan merombak keseluruhan tampilan.
+
+Ubah bagian yang memang berhubungan dengan autentikasi.
+
+## A. Halaman Login
+
+Sediakan tombol utama:
+
+**Masuk dengan SSO UI**
+
+Tambahkan deskripsi singkat:
+
+"Gunakan akun SSO Universitas Indonesia untuk masuk ke RuangBareng."
+
+Ketentuan desain:
+
+- Mengikuti design system RuangBareng.
+- Konsisten dengan warna, typography, spacing, dan komponen yang sudah digunakan.
+- Responsif untuk desktop dan mobile.
+- Tidak membuat halaman login terlihat seperti aplikasi terpisah.
+- Tidak meminta password SSO di RuangBareng.
+
+## B. Status Login
+
+Jika pengguna telah login:
+
+- Tampilkan identitas pengguna yang tersedia.
+- Tampilkan menu akun sesuai komponen RuangBareng.
+- Tampilkan tombol logout.
+- Jangan menampilkan informasi sensitif dari respons CAS.
+
+Jika pengguna belum login:
+
+- Tampilkan tombol login.
+- Batasi akses ke fitur yang memang membutuhkan autentikasi.
+
+## C. Loading dan Error State
+
+Sediakan pesan yang jelas:
+
+- Mengarahkan ke SSO UI.
+- Memproses autentikasi.
+- Ticket tidak ditemukan.
+- Ticket tidak valid atau kedaluwarsa.
+- SSO tidak dapat dihubungi.
+- Konfigurasi service belum diizinkan.
+- Terjadi kesalahan internal.
+
+Jangan menampilkan stack trace atau detail internal server kepada pengguna.
+
+Jangan menampilkan ticket di halaman error.
+
+---
+
+# 9. TAHAP 6 — LOGOUT
+
+Buat mekanisme logout yang benar.
+
+Ketika pengguna menekan tombol logout:
+
+1. Backend mengakhiri sesi lokal.
+2. Hapus cookie atau token sesi lokal sesuai arsitektur.
+3. Jika diperlukan, arahkan pengguna ke endpoint CAS logout.
+4. Gunakan halaman tujuan setelah logout yang telah diizinkan.
+5. Setelah logout, pengguna tidak boleh tetap memiliki akses melalui sesi lokal lama.
+
+Endpoint:
+
+`https://sso.ui.ac.id/cas2/logout`
+
+Jangan menggunakan tujuan redirect bebas dari query parameter.
+
+Jangan mengklaim logout SSO global berhasil jika yang dilakukan hanya menghapus sesi lokal.
+
+Pastikan perilaku logout lokal dan logout CAS dijelaskan secara terpisah.
+
+---
+
+# 10. TAHAP 7 — KEAMANAN
+
+Terapkan standar keamanan berikut:
+
+### Ticket CAS
+- Hanya backend yang memvalidasi ticket.
+- Jangan menyimpan ticket secara permanen.
+- Jangan mencatat ticket ke log.
+- Jangan mencetak respons CAS yang mengandung identitas pengguna.
+- Tolak ticket yang tidak valid.
+- Jangan menggunakan ticket sebagai pengganti session.
+- Bersihkan ticket dari URL setelah pemrosesan.
+
+### Session
+- Gunakan mekanisme session yang sesuai framework.
+- Aktifkan secure cookie di production.
+- Aktifkan HttpOnly untuk cookie session.
+- Atur SameSite sesuai kebutuhan alur autentikasi.
+- Rotasi session setelah login.
+- Hapus sesi saat logout.
+
+### Redirect
+- Validasi tujuan redirect.
+- Batasi redirect ke halaman internal atau domain yang diizinkan.
+- Hindari open redirect.
+- Gunakan callback URL kanonis.
+
+### HTTP dan HTTPS
+- Wajib HTTPS pada production.
+- Jangan menonaktifkan validasi sertifikat.
+- Jangan menerima identitas pengguna melalui parameter frontend.
+- Jangan memercayai header proxy dari semua sumber.
+
+### Data Pengguna
+- Simpan data seminimal mungkin.
+- Jangan menyimpan password SSO UI.
+- Jangan mengekspos atribut CAS kepada publik.
+- Jangan menampilkan data pribadi tanpa kebutuhan.
+- Jangan menggunakan email atau NPM sebagai identitas utama tanpa verifikasi dan alasan yang jelas.
+
+### Logging
+Catat:
+- Waktu proses autentikasi.
+- Status berhasil atau gagal.
+- Kategori error.
+- Correlation ID bila tersedia.
+
+Jangan catat:
+- Ticket CAS.
+- Password.
+- Session secret.
+- Token autentikasi.
+- Respons mentah CAS yang mengandung atribut pengguna.
+
+Jika perlu menelusuri error CAS, tampilkan informasi teknis yang telah disanitasi.
+
+---
+
+# 11. TAHAP 8 — PENANGANAN ERROR APPLICATION NOT AUTHORIZED TO USE CAS
+
+Sebelumnya pernah ditemukan pesan:
+
+"Application Not Authorized to Use CAS"
+
+Perlakukan masalah ini secara serius.
+
+Kemungkinan penyebab yang harus diperiksa:
+
+1. Service URL RuangBareng belum didaftarkan atau diizinkan oleh pengelola SSO UI.
+2. Service URL yang dikirim saat login tidak cocok dengan konfigurasi.
+3. Callback menggunakan domain atau protokol yang berbeda.
+4. Callback belum sesuai dengan domain deployment.
+5. URL mengandung perbedaan path atau trailing slash.
+6. Konfigurasi service pada CAS belum sesuai.
+
+Jangan menyimpulkan salah satu penyebab sebagai fakta tanpa bukti.
+
+Jika muncul error tersebut:
+
+- Jangan mencoba melewati otorisasi.
+- Jangan mengubah endpoint secara acak.
+- Jangan mematikan validasi CAS.
+- Jangan membuat simulasi login palsu.
+- Catat callback URL yang digunakan tanpa ticket.
+- Catat kategori error dan respons yang sudah disanitasi.
+- Berikan pesan yang dapat dipahami pengguna.
+- Buat laporan teknis bagi pengelola proyek.
+
+Siapkan informasi yang dapat diberikan kepada asisten dosen/pengelola SSO:
+
+- Nama aplikasi: RuangBareng.
+- Base URL CAS: `https://sso.ui.ac.id/cas2/`.
+- Service URL yang diajukan.
+- Callback URL yang digunakan.
+- Domain deployment.
+- Protokol HTTPS.
+- Pesan error CAS yang diterima.
+
+PENTING:
+
+**Jika service URL belum diizinkan oleh pengelola SSO, masalah tersebut tidak dapat diselesaikan hanya dengan mengubah kode aplikasi.**
+
+Jangan menyatakan SSO sudah berhasil sebelum autentikasi sungguhan melalui akun UI berhasil diuji.
+
+---
+
+# 12. TAHAP 9 — INTEGRASI DENGAN FITUR RUANGBARENG
+
+RuangBareng merupakan aplikasi untuk menemukan, membuat, dan bergabung dengan sesi belajar.
+
+Pastikan integrasi SSO tidak merusak fitur berikut:
+
+- Melihat daftar sesi belajar.
+- Melihat detail sesi.
+- Membuat sesi belajar.
+- Mengedit sesi yang dibuat jika fitur tersebut sudah tersedia.
+- Bergabung dengan sesi belajar.
+- Membatalkan keikutsertaan.
+- Mengelola sesi yang dibuat.
+- Mengelola sesi yang diikuti.
+- Melihat informasi profil.
+- Melihat kapasitas peserta.
+- Mengelola status autentikasi.
+
+Perhatikan hubungan user dengan data sesi belajar.
+
+Ketika pengguna login melalui SSO:
+
+- Identitas pembuat sesi tetap benar.
+- Identitas peserta tetap benar.
+- Kepemilikan sesi tidak berubah.
+- Relasi peserta tidak terhapus.
+- Data pengguna lama tidak hilang.
+- Pengguna tidak memperoleh akses ke data milik pengguna lain.
+
+Jangan mengubah business logic sesi belajar yang tidak berhubungan dengan autentikasi.
+
+Jangan menambahkan fitur baru di luar kebutuhan integrasi SSO.
+
+Prioritaskan keberhasilan MVP dan kebutuhan rubrik penilaian.
+
+---
+
+# 13. TAHAP 10 — TESTING WAJIB
+
+Setelah implementasi, buat dan jalankan pengujian sesuai stack proyek.
+
+Jangan hanya melakukan pemeriksaan visual.
+
+## A. Unit Test
+
+Uji:
+
+1. Pembuatan URL login CAS.
+2. Pembentukan service URL.
+3. Penanganan callback.
+4. Ticket kosong.
+5. Ticket invalid.
+6. Ticket kedaluwarsa.
+7. Respons CAS gagal.
+8. Username kosong.
+9. Pembuatan akun baru.
+10. Penggunaan akun lama.
+11. Pencegahan akun duplikat.
+12. Pembuatan session.
+13. Logout.
+14. Redirect yang tidak aman.
+
+## B. Integration Test
+
+Uji menggunakan mock CAS:
+
+1. Login berhasil.
+2. Login pengguna pertama kali.
+3. Login pengguna yang sudah memiliki akun.
+4. Validasi ticket berhasil.
+5. Validasi ticket gagal.
+6. CAS server tidak tersedia.
+7. Database gagal membuat akun.
+8. Session berhasil dibuat.
+9. Session berhasil diakhiri.
+10. Pengguna yang belum login tidak dapat mengakses endpoint terlindungi.
+
+Mock hanya untuk automated testing, bukan pengganti autentikasi sesungguhnya.
+
+## C. Regression Test
+
+Pastikan:
+
+- Halaman utama tetap berjalan.
+- Daftar sesi belajar tetap berjalan.
+- Detail sesi tetap berjalan.
+- Pembuatan sesi tetap berjalan.
+- Bergabung dengan sesi tetap berjalan.
+- Pembatalan keikutsertaan tetap berjalan.
+- Dashboard tetap berjalan.
+- Profil tetap berjalan.
+- Tidak ada error baru pada console.
+- Tidak ada API lama yang rusak.
+
+## D. End-to-End Test
+
+Siapkan skenario pengujian manual:
+
+1. Buka website RuangBareng.
+2. Klik "Masuk dengan SSO UI".
+3. Pastikan browser menuju halaman SSO UI.
+4. Login menggunakan akun UI yang sah.
+5. Pastikan browser kembali ke callback RuangBareng.
+6. Pastikan backend berhasil memvalidasi ticket.
+7. Pastikan pengguna masuk ke dashboard.
+8. Periksa informasi akun.
+9. Refresh halaman.
+10. Pastikan session masih berlaku.
+11. Buat atau ikuti satu sesi belajar.
+12. Logout.
+13. Buka kembali halaman yang memerlukan autentikasi.
+14. Pastikan pengguna diminta login kembali.
+
+Jika tidak memiliki akses akun UI atau otorisasi service URL, jangan mengarang hasil end-to-end test. Tandai sebagai BELUM DIUJI dan jelaskan langkah pengujian yang perlu dilakukan manusia.
+
+---
+
+# 14. TAHAP 11 — MIGRASI DAN KOMPATIBILITAS
+
+Jika ada perubahan database:
+
+1. Buat migration yang aman.
+2. Jangan menghapus data user lama.
+3. Jangan menghapus relasi sesi belajar.
+4. Jangan mengganti primary key pengguna tanpa alasan kuat.
+5. Pastikan foreign key tetap valid.
+6. Pastikan akun lama dapat ditangani dengan strategi account linking yang aman.
+7. Pastikan migration dapat dijalankan pada database development dan production sesuai dokumentasi proyek.
+8. Jangan melakukan destructive migration tanpa backup dan alasan yang jelas.
+
+Jika menambahkan kolom identitas SSO:
+- Gunakan unique constraint yang tepat.
+- Buat strategi penanganan username duplikat.
+- Pastikan normalisasi identitas konsisten.
+- Pertahankan kompatibilitas terhadap akun lama.
+
+Jangan menyimpan atribut CAS lengkap jika tidak diperlukan.
+
+---
+
+# 15. TAHAP 12 — IMPLEMENTASI LANGSUNG DAN KONTROL PERUBAHAN
+
+Setelah audit cukup dan arsitektur dipahami, lakukan implementasi.
+
+Urutan pengerjaan:
+
+1. Dokumentasikan arsitektur autentikasi saat ini.
+2. Tentukan callback URL berdasarkan konfigurasi proyek.
+3. Implementasikan konfigurasi CAS2.
+4. Implementasikan endpoint login.
+5. Implementasikan endpoint callback.
+6. Implementasikan validasi ticket di backend.
+7. Implementasikan pencarian atau pembuatan akun.
+8. Implementasikan session.
+9. Implementasikan logout.
+10. Integrasikan tombol login pada frontend.
+11. Lindungi endpoint dan halaman yang membutuhkan autentikasi.
+12. Tambahkan testing.
+13. Jalankan regression test.
+14. Perbaiki error yang ditemukan.
+15. Dokumentasikan konfigurasi deployment.
+
+Aturan pengerjaan:
+
+- Jangan menulis ulang seluruh aplikasi.
+- Jangan mengubah teknologi utama.
+- Jangan membuat folder atau file duplikat tanpa kebutuhan.
+- Jangan menghapus kode lama sebelum memastikan ketergantungannya.
+- Jangan mengganti desain halaman yang tidak terkait.
+- Jangan menghapus fitur yang sudah berjalan.
+- Jangan mengarang environment variable yang sudah ada.
+- Jangan mengubah konfigurasi production secara sembarangan.
+- Jangan mengirim credential ke frontend.
+- Jangan melakukan commit atau push tanpa izin eksplisit.
+- Jangan menyatakan berhasil jika belum ada bukti pengujian.
+
+Jika menemukan masalah di luar lingkup SSO, dokumentasikan dan jangan langsung mengubahnya kecuali masalah tersebut menghalangi integrasi.
+
+---
+
+# 16. TAHAP 13 — DOKUMENTASI HASIL
+
+Setelah selesai, buat atau perbarui dokumentasi integrasi SSO RuangBareng.
+
+Minimal berisi:
+
+### A. Gambaran Umum
+Jelaskan bahwa RuangBareng menggunakan UI SSO melalui CAS2.
+
+### B. Alur Login
+Jelaskan alur dari tombol login sampai session lokal terbentuk.
+
+### C. Konfigurasi
+Jelaskan environment variable dan callback URL yang dibutuhkan.
+
+### D. Endpoint
+Dokumentasikan route login, callback, logout, dan endpoint status autentikasi jika memang tersedia.
+
+### E. Database
+Jelaskan perubahan model dan relasi user.
+
+### F. Security
+Jelaskan cara ticket divalidasi, session dikelola, dan rahasia dilindungi.
+
+### G. Testing
+Cantumkan test yang dijalankan, hasilnya, serta pengujian yang belum dapat dilakukan.
+
+### H. Deployment
+Jelaskan konfigurasi HTTPS, reverse proxy, callback, dan kebutuhan otorisasi service URL oleh pengelola SSO.
+
+---
+
+# 17. OUTPUT AKHIR YANG WAJIB DIBERIKAN
+
+Setelah pekerjaan selesai, berikan laporan dengan struktur berikut:
+
+## A. HASIL AUDIT
+- Stack RuangBareng.
+- Arsitektur autentikasi sebelumnya.
+- File yang berkaitan dengan login.
+- Kendala yang ditemukan.
+- Kesesuaian dengan referensi UIKembali.
+
+## B. IMPLEMENTASI
+Tabel:
+
+| File | Perubahan | Tujuan |
+|---|---|---|
+| File aktual | Perubahan aktual | Tujuan |
+
+Jangan memasukkan file yang tidak benar-benar diubah.
+
+## C. ALUR LOGIN FINAL
+Tampilkan diagram:
+
+Pengguna
+→ RuangBareng
+→ CAS2 UI
+→ Pengguna berhasil login
+→ Callback RuangBareng
+→ Backend memvalidasi ticket
+→ User ditemukan/dibuat
+→ Session terbentuk
+→ Dashboard RuangBareng.
+
+## D. KONFIGURASI YANG DIPERLUKAN
+Tuliskan konfigurasi yang harus diisi oleh pengembang atau pengelola deployment.
+
+Jangan mencantumkan credential rahasia.
+
+## E. HASIL TEST
+
+| Pengujian | Status | Bukti/Keterangan |
+|---|---|---|
+| Login redirect | PASS/FAIL/NOT TESTED | Bukti |
+| Ticket validation | PASS/FAIL/NOT TESTED | Bukti |
+| User creation | PASS/FAIL/NOT TESTED | Bukti |
+| Session | PASS/FAIL/NOT TESTED | Bukti |
+| Logout | PASS/FAIL/NOT TESTED | Bukti |
+| Regression | PASS/FAIL/NOT TESTED | Bukti |
+| CAS end-to-end | PASS/FAIL/NOT TESTED | Bukti |
+
+Gunakan status:
+- PASS: benar-benar diuji dan berhasil.
+- FAIL: diuji dan gagal.
+- NOT TESTED: belum diuji.
+- BLOCKED: tidak bisa diuji karena ada kendala eksternal.
+
+## F. KENDALA YANG MASIH TERSISA
+Misalnya:
+- Service URL belum diizinkan CAS.
+- Domain production belum diketahui.
+- Callback belum dapat diuji dengan akun UI.
+- Konfigurasi reverse proxy belum tersedia.
+
+Jangan menyembunyikan blocker.
+
+## G. INSTRUKSI MENJALANKAN
+Tuliskan langkah menjalankan proyek, migration, konfigurasi environment, dan pengujian berdasarkan perintah yang benar-benar berlaku di repository.
+
+## H. KESIMPULAN
+Jelaskan secara jujur:
+- Apakah kode integrasi sudah dibuat?
+- Apakah automated test berhasil?
+- Apakah login SSO UI sungguhan sudah berhasil?
+- Apakah deployment masih membutuhkan izin service URL?
+
+---
+
+# 18. PRINSIP KERJA WAJIB
+
+Gunakan prinsip berikut sepanjang proses:
+
+**AUDIT → PAHAMI → RANCANG → IMPLEMENTASI → UJI → VALIDASI → DOKUMENTASI**
+
+Jangan melompat langsung ke implementasi.
+
+Berpikir kritis terhadap setiap keputusan teknis.
+
+Bedakan:
+- Fakta yang ditemukan pada source code.
+- Informasi dari repository UIKembali.
+- Dokumentasi protokol CAS.
+- Asumsi yang masih harus diverifikasi.
+- Keterbatasan lingkungan pengujian.
+
+Jangan mengarang hasil pengujian.
+
+Jangan menganggap status login berhasil hanya karena browser berhasil diarahkan ke SSO.
+
+Jangan menganggap CAS ticket valid hanya karena parameter `ticket` tersedia.
+
+Jangan mengorbankan keamanan demi membuat login terlihat berhasil.
+
+Jangan mengorbankan fitur RuangBareng demi implementasi autentikasi.
+
+Apabila menemukan beberapa alternatif teknis, bandingkan dari sisi keamanan, kompatibilitas, kompleksitas, dan kemudahan pemeliharaan. Pilih opsi terbaik yang paling sesuai dengan stack yang benar-benar digunakan RuangBareng.
+
+---
+
+# 19. INSTRUKSI EKSEKUSI SEKARANG
+
+Mulai sekarang:
+
+**LANGKAH 1:** Baca seluruh struktur source code RuangBareng yang tersedia.
+
+**LANGKAH 2:** Baca dan pelajari arsip/repository UIKembali sebagai referensi implementasi.
+
+**LANGKAH 3:** Buat audit dan tabel perbandingan kedua proyek.
+
+**LANGKAH 4:** Tentukan pendekatan integrasi CAS2 yang paling cocok dengan stack RuangBareng.
+
+**LANGKAH 5:** Implementasikan SSO secara langsung tanpa merusak fitur yang sudah ada.
+
+**LANGKAH 6:** Jalankan testing dan perbaiki seluruh error yang dapat diperbaiki di lingkungan proyek.
+
+**LANGKAH 7:** Berikan laporan akhir dengan bukti perubahan dan hasil pengujian.
+
+Jangan hanya menjelaskan apa yang seharusnya dilakukan. Kerjakan perubahan nyata jika akses source code tersedia.
+
+Jangan berhenti setelah membuat rencana.
+
+Jika ada blocker eksternal, selesaikan bagian teknis yang bisa dikerjakan dan dokumentasikan blocker secara spesifik.
+
+**TARGET AKHIR: RUANGBARENG MEMILIKI LOGIN SSO UNIVERSITAS INDONESIA MELALUI CAS2 YANG AMAN, BERFUNGSI, TERINTEGRASI DENGAN BACKEND DAN DATABASE, TIDAK MERUSAK FITUR MVP, DAN SIAP DIUJI PADA DOMAIN DEPLOYMENT YANG TELAH DIOTORISASI.**
